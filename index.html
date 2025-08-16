@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>都市開発ゲーム 完全版</title>
+<style>
+  body { font-family: sans-serif; margin: 0; overflow: hidden; }
+  #gameCanvas { border:1px solid #000; display:block; margin:0 auto; background:#cceeff; }
+  #ui { position: absolute; top: 0; left: 0; width: 100%; padding: 10px; }
+  #ui button { margin-right: 5px; }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="800" height="800"></canvas>
+<div id="ui">
+  <button id="expandBtn">マップ拡張</button>
+  <button id="menuBtn">人口メニュー</button>
+  <button id="helpBtn">説明書</button>
+  <span id="moneyDisplay"></span>
+  <span id="popDisplay" style="margin-left:20px;"></span>
+  <span id="econDisplay" style="margin-left:20px;"></span>
+  <span id="monthDisplay" style="margin-left:20px;"></span>
+  <span id="touristDisplay" style="margin-left:20px;"></span>
+</div>
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const TILE_SIZE = 50; // マスのサイズ
+const MAP_BLOCK = 10; // 1区画10x10
+const MAX_BLOCKS = 100; // 最大区画数
+
+let blocks = []; // 各区画を管理
+let playerMoney = 200000000; // 初期資金2億円
+let month = 0;
+
+let offsetX = 0, offsetY = 0; // スクロール用
+
+// 建物定義
+const buildings = [
+  {name:'家', color:'#ffeeaa', sizeX:1, sizeY:1, basePop:100},
+  {name:'マンション横', color:'#ffcc88', sizeX:2, sizeY:1, basePop:500},
+  {name:'マンション縦', color:'#ffcc88', sizeX:1, sizeY:2, basePop:500},
+  {name:'大型マンション', color:'#ffaa66', sizeX:2, sizeY:2, basePop:1200},
+  {name:'タワーマンション', color:'#ff8800', sizeX:2, sizeY:2, basePop:2500},
+  {name:'店', color:'#ccffcc', sizeX:1, sizeY:1, basePop:0},
+  {name:'スーパー横', color:'#99ff99', sizeX:2, sizeY:1, basePop:0},
+  {name:'スーパー縦', color:'#99ff99', sizeX:1, sizeY:2, basePop:0},
+  {name:'デパート', color:'#66ff66', sizeX:2, sizeY:2, basePop:0},
+  {name:'タワー', color:'#00ff00', sizeX:2, sizeY:2, basePop:500},
+  {name:'線路', color:'#cccccc', sizeX:1, sizeY:1, basePop:0},
+  {name:'駅', color:'#9999ff', sizeX:1, sizeY:1, basePop:0},
+  {name:'コンビニ', color:'#ffccff', sizeX:1, sizeY:1, basePop:0},
+  {name:'寺', color:'#ffffaa', sizeX:1, sizeY:1, basePop:0},
+  {name:'商業ビル', color:'#ffaaee', sizeX:2, sizeY:2, basePop:0},
+  {name:'駅マンション', color:'#ff77ff', sizeX:1, sizeY:1, basePop:1000},
+  {name:'超高層ビル', color:'#aa00ff', sizeX:4, sizeY:4, basePop:0},
+  {name:'宗教本部', color:'#ffcc99', sizeX:2, sizeY:3, basePop:0},
+  {name:'大仏', color:'#dddd00', sizeX:2, sizeY:2, basePop:0},
+  {name:'展望台', color:'#dd8800', sizeX:1, sizeY:1, basePop:0},
+  {name:'動物園', color:'#dd5500', sizeX:3, sizeY:2, basePop:0},
+];
+
+function createInitialBlock() {
+  let block = [];
+  for(let y=0; y<MAP_BLOCK; y++){
+    let row = [];
+    for(let x=0; x<MAP_BLOCK; x++){
+      row.push({building:null});
+    }
+    block.push(row);
+  }
+  blocks.push({tiles:block, posX:0, posY:0});
+}
+
+createInitialBlock();
+
+// 描画
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  for(let b of blocks){
+    for(let y=0; y<MAP_BLOCK; y++){
+      for(let x=0; x<MAP_BLOCK; x++){
+        let tile = b.tiles[y][x];
+        let screenX = (b.posX*MAP_BLOCK + x)*TILE_SIZE + offsetX;
+        let screenY = (b.posY*MAP_BLOCK + y)*TILE_SIZE + offsetY;
+        ctx.strokeStyle='#000';
+        ctx.strokeRect(screenX, screenY, TILE_SIZE, TILE_SIZE);
+        if(tile.building){
+          ctx.fillStyle = tile.building.color;
+          ctx.fillRect(screenX, screenY, TILE_SIZE*tile.building.sizeX, TILE_SIZE*tile.building.sizeY);
+          ctx.fillStyle='#000';
+          ctx.fillText(tile.building.name, screenX+5, screenY+15);
+        }
+      }
+    }
+  }
+}
+
+draw();
+
+// 拡張ボタン
+document.getElementById('expandBtn').onclick = ()=>{
+  let dir = prompt('拡張方向を入力（上、下、左、右）');
+  if(!dir) return;
+  if(playerMoney < 1000000000){
+    alert('お金が足りません');
+    return;
+  }
+  let lastBlock = blocks[blocks.length-1];
+  let newBlock = [];
+  for(let y=0; y<MAP_BLOCK; y++){
+    let row = [];
+    for(let x=0; x<MAP_BLOCK; x++){
+      row.push({building:null});
+    }
+    newBlock.push(row);
+  }
+  let posX = lastBlock.posX;
+  let posY = lastBlock.posY;
+  if(dir=='右') posX +=1;
+  else if(dir=='左') posX -=1;
+  else if(dir=='下') posY +=1;
+  else if(dir=='上') posY -=1;
+  blocks.push({tiles:newBlock,posX:posX,posY:posY});
+  playerMoney -= 1000000000;
+  draw();
+};// ゲーム情報表示
+function updateUI(){
+  let totalPop = 0;
+  let totalEcon = 0;
+  for(let b of blocks){
+    for(let y=0;y<MAP_BLOCK;y++){
+      for(let x=0;x<MAP_BLOCK;x++){
+        let tile = b.tiles[y][x];
+        if(tile.building && tile.building.pop) totalPop += tile.building.pop;
+        if(tile.building && tile.building.econ) totalEcon += tile.building.econ;
+      }
+    }
+  }
+  // 魅力度計算
+  for(let b of blocks){
+    for(let y=0;y<MAP_BLOCK;y++){
+      for(let x=0;x<MAP_BLOCK;x++){
+        let tile = b.tiles[y][x];
+        if(tile.building && tile.building.name.includes('マンション') || tile.building.name=='家'){
+          let surroundingEcon = 0;
+          for(let dy=-1;dy<=1;dy++){
+            for(let dx=-1;dx<=1;dx++){
+              if(dx==0 && dy==0) continue;
+              let ny = y+dy;
+              let nx = x+dx;
+              if(ny<0 || nx<0 || ny>=MAP_BLOCK || nx>=MAP_BLOCK) continue;
+              let nTile = b.tiles[ny][nx];
+              if(nTile.building && nTile.building.econ) surroundingEcon += nTile.building.econ;
+            }
+          }
+          tile.building.attract = Math.min(100, Math.floor(surroundingEcon/1000000));
+          // 駅の効果
+          for(let dy=-5;dy<=5;dy++){
+            for(let dx=-5;dx<=5;dx++){
+              let ny=y+dy; let nx=x+dx;
+              if(ny<0||nx<0||ny>=MAP_BLOCK||nx>=MAP_BLOCK) continue;
+              let nTile=b.tiles[ny][nx];
+              if(nTile.building && nTile.building.name=='駅') tile.building.attract+=10;
+              if(nTile.building && nTile.building.name=='駅マンション') tile.building.attract+=12;
+            }
+          }
+          tile.building.attract = Math.min(tile.building.attract,100);
+        }
+      }
+    }
+  }
+
+  document.getElementById('moneyDisplay').innerText='お金: '+Math.floor(playerMoney/10000)/100+'億円';
+  document.getElementById('popDisplay').innerText='人口: '+totalPop+'人';
+  document.getElementById('econDisplay').innerText='経済規模: '+Math.floor(totalEcon/10000)/100+'億円';
+  document.getElementById('monthDisplay').innerText='月: '+month;
+  document.getElementById('touristDisplay').innerText='観光客: '+0; // 後で計算
+}
+
+// 1ヶ月進行
+function nextMonth(){
+  month+=1;
+  let totalPop=0;
+  let totalEcon=0;
+  for(let b of blocks){
+    for(let y=0;y<MAP_BLOCK;y++){
+      for(let x=0;x<MAP_BLOCK;x++){
+        let tile=b.tiles[y][x];
+        if(tile.building){
+          // 魅力度による人口変化
+          if(tile.building.name.includes('マンション')||tile.building.name=='家'){
+            let change=Math.floor(tile.building.basePop*(tile.building.attract/100)*0.05);
+            tile.building.pop = change;
+          }
+          if(!tile.building.pop) tile.building.pop=0;
+          totalPop+=tile.building.pop;
+          if(!tile.building.econ) tile.building.econ=0;
+          totalEcon+=tile.building.econ;
+        }
+      }
+    }
+  }
+
+  // お金の増加
+  let income = Math.floor(totalEcon*0.008 + totalPop*50000);
+  playerMoney += income;
+
+  updateUI();
+  draw();
+}
+
+// 月進行用タイマー
+setInterval(nextMonth,42000); // 1ヶ月42秒
+updateUI();// 観光客計算
+function calculateTourists(){
+  let totalTourists = 0;
+  for(let b of blocks){
+    for(let y=0;y<MAP_BLOCK;y++){
+      for(let x=0;x<MAP_BLOCK;x++){
+        let tile = b.tiles[y][x];
+        if(tile.building && tile.building.tourism){
+          let tourists = 0;
+          if(tile.building.name=='大仏'){
+            tourists = Math.floor(Math.random()*5001)+5000; // 5000〜10000
+            // 寺や宗教本部と隣接で1.1倍
+            for(let dy=-1;dy<=1;dy++){
+              for(let dx=-1;dx<=1;dx++){
+                if(dy==0 && dx==0) continue;
+                let ny=y+dy; let nx=x+dx;
+                if(ny<0||nx<0||ny>=MAP_BLOCK||nx>=MAP_BLOCK) continue;
+                let nTile=b.tiles[ny][nx];
+                if(nTile.building && (nTile.building.name=='寺'||nTile.building.name=='宗教本部')){
+                  tourists = Math.floor(tourists*1.1);
+                }
+              }
+            }
+          } else if(tile.building.name=='展望台'){
+            tourists = Math.floor(Math.random()*1001)+1000; // 1000〜2000
+            // 駅や超高層ビルの影響
+            for(let dy=-4;dy<=4;dy++){
+              for(let dx=-4;dx<=4;dx++){
+                let ny=y+dy; let nx=x+dx;
+                if(ny<0||nx<0||ny>=MAP_BLOCK||nx>=MAP_BLOCK) continue;
+                let nTile=b.tiles[ny][nx];
+                if(nTile.building && nTile.building.name=='駅') tourists = Math.floor(tourists*1.1);
+                if(nTile.building && nTile.building.name=='超高層ビル') tourists = Math.floor(tourists*1.1);
+              }
+            }
+          } else if(tile.building.name=='動物園'){
+            tourists = Math.floor(Math.random()*7001)+8000; // 8000〜15000
+            for(let dy=-6;dy<=6;dy++){
+              for(let dx=-6;dx<=6;dx++){
+                let ny=y+dy; let nx=x+dx;
+                if(ny<0||nx<0||ny>=MAP_BLOCK||nx>=MAP_BLOCK) continue;
+                let nTile=b.tiles[ny][nx];
+                if(nTile.building && nTile.building.name=='駅') tourists = Math.floor(tourists*1.2);
+              }
+            }
+            tile.building.econ +=150000; // 毎月経済規模UP
+          }
+
+          // 線路接続条件の確認
+          if(tile.building.name.includes('大仏') || tile.building.name=='展望台'||tile.building.name=='動物園'){
+            // 駅と駅が線路で繋がっているか確認
+            let connected = checkStationConnection(tile.building);
+            if(!connected) tourists=0;
+          }
+
+          totalTourists += tourists;
+        }
+      }
+    }
+  }
+  return totalTourists;
+}
+
+// 駅接続チェック（簡易）
+function checkStationConnection(building){
+  // TODO: ここで駅が線路で接続しているかチェック
+  // 現在は全てtrueに
+  return true;
+}
+
+// 更新UIに観光客反映
+function updateUI(){
+  let totalPop = 0;
+  let totalEcon = 0;
+  for(let b of blocks){
+    for(let y=0;y<MAP_BLOCK;y++){
+      for(let x=0;x<MAP_BLOCK;x++){
+        let tile = b.tiles[y][x];
+        if(tile.building && tile.building.pop) totalPop += tile.building.pop;
+        if(tile.building && tile.building.econ) totalEcon += tile.building.econ;
+      }
+    }
+  }
+
+  let tourists = calculateTourists();
+  let moneyFromTourists = tourists*10000;
+  playerMoney += moneyFromTourists;
+
+  document.getElementById('moneyDisplay').innerText='お金: '+Math.floor(playerMoney/10000)/100+'億円';
+  document.getElementById('popDisplay').innerText='人口: '+totalPop+'人';
+  document.getElementById('econDisplay').innerText='経済規模: '+Math.floor(totalEcon/10000)/100+'億円';
+  document.getElementById('monthDisplay').innerText='月: '+month;
+  document.getElementById('touristDisplay').innerText='観光客: '+tourists+'人';
+}// マップサイズとブロック管理
+const MAP_BLOCK = 10; // 各ブロック10x10
+const MAX_BLOCKS = 100; // 99回まで拡張
+let blocks = []; // 全ブロック保持
+
+// プレイヤー情報
+let playerMoney = 200000000; // 初期2億円
+let month = 1;
+
+// タイル定義
+class Tile{
+  constructor(){
+    this.building=null; // 設置建物
+  }
+}
+
+class Block{
+  constructor(){
+    this.tiles=[];
+    for(let y=0;y<MAP_BLOCK;y++){
+      let row=[];
+      for(let x=0;x<MAP_BLOCK;x++){
+        row.push(new Tile());
+      }
+      this.tiles.push(row);
+    }
+  }
+}
+
+// 建物データ
+let buildingTypes={
+  "家": {cost:10000000, color:'lightblue', tourism:false},
+  "マンション": {cost:40000000, color:'blue', tourism:false},
+  "超高層ビル": {cost:200000000, color:'darkblue', tourism:false},
+  "駅": {cost:100000000, color:'grey', tourism:false},
+  "駅マンション": {cost:200000000, color:'purple', tourism:false},
+  "大仏": {cost:1000000000, color:'gold', tourism:true},
+  "展望台": {cost:300000000, color:'orange', tourism:true},
+  "動物園": {cost:1500000000, color:'green', tourism:true},
+  "寺": {cost:10000000, color:'brown', tourism:false},
+  "宗教本部": {cost:500000000, color:'darkred', tourism:false},
+  "役所": {cost:100000000, color:'pink', tourism:false},
+  "店": {cost:10000000, color:'yellow', tourism:false},
+  "スーパー": {cost:30000000, color:'lime', tourism:false},
+  "デパート": {cost:90000000, color:'red', tourism:false},
+  "タワー": {cost:300000000, color:'magenta', tourism:false},
+  "線路": {cost:1000000, color:'silver', tourism:false},
+  "コンビニ": {cost:20000000, color:'cyan', tourism:false},
+  "商業ビル": {cost:200000000, color:'darkorange', tourism:false}
+}
+
+// 初期ブロック作成
+blocks.push(new Block());
+
+// マップ拡張
+function unlockBlock(){
+  if(blocks.length<MAX_BLOCKS && playerMoney>=1000000000){
+    playerMoney -=1000000000; // 10億円
+    blocks.push(new Block());
+    updateUI();
+  } else alert("お金が足りないか、最大ブロックです。");
+}
+
+// 建物設置
+let selectedBuilding = null;
+function selectBuilding(name){
+  selectedBuilding=name;
+}
+
+function placeBuilding(blockIdx, x, y){
+  let b = blocks[blockIdx];
+  let tile = b.tiles[y][x];
+  if(!selectedBuilding) return;
+  let data = buildingTypes[selectedBuilding];
+  if(playerMoney<data.cost){alert("お金が足りません"); return;}
+  tile.building={...data, name:selectedBuilding, pop:0, econ:data.cost/50000};
+  playerMoney -=data.cost;
+  updateUI();
+}
+
+// 説明書ボタン
+function showGuide(){
+  let html="<h3>建物説明</h3><ul>";
+  for(let name in buildingTypes){
+    html+="<li>"+name+" : "+buildingTypes[name].cost+"円</li>";
+  }
+  html+="</ul>";
+  let guideDiv = document.getElementById('guide');
+  guideDiv.innerHTML=html;
+  guideDiv.style.display='block';
+}
+
+// 魅力度計算
+function calculateAttraction(tile, blockIdx, x, y){
+  let base=50;
+  let econSum=0;
+  for(let dy=-1;dy<=1;dy++){
+    for(let dx=-1;dx<=1;dx++){
+      if(dy==0 && dx==0) continue;
+      let ny=y+dy; let nx=x+dx;
+      if(ny<0||nx<0||ny>=MAP_BLOCK||nx>=MAP_BLOCK) continue;
+      let nTile = blocks[blockIdx].tiles[ny][nx];
+      if(nTile.building && nTile.building.econ) econSum += nTile.building.econ;
+    }
+  }
+  let attract = Math.min(100, Math.floor(econSum/1000000));
+  // 駅影響
+  for(let dy=-5;dy<=5;dy++){
+    for(let dx=-5;dx<=5;dx++){
+      let ny=y+dy; let nx=x+dx;
+      if(ny<0||nx<0||ny>=MAP_BLOCK||nx>=MAP_BLOCK) continue;
+      let nTile = blocks[blockIdx].tiles[ny][nx];
+      if(nTile.building && nTile.building.name=='駅') attract +=10;
+      if(nTile.building && nTile.building.name=='駅マンション') attract +=12;
+    }
+  }
+  return Math.min(100, attract);
+}
+
+// UI更新
+function updateUI(){
+  let totalPop=0, totalEcon=0;
+  for(let b of blocks){
+    for(let y=0;y<MAP_BLOCK;y++){
+      for(let x=0;x<MAP_BLOCK;x++){
+        let t=b.tiles[y][x];
+        if(t.building){
+          let attract=calculateAttraction(t, blocks.indexOf(b), x, y);
+          t.building.pop = Math.floor(attract/100 * 1.5 * (t.building.pop? t.building.pop:1));
+          totalPop += t.building.pop;
+          totalEcon += t.building.econ;
+        }
+      }
+    }
+  }
+  let tourists = calculateTourists();
+  playerMoney += tourists*10000; // 観光収入
+  document.getElementById('moneyDisplay').innerText='お金: '+Math.floor(playerMoney/10000)/100+'億円';
+  document.getElementById('popDisplay').innerText='人口: '+totalPop+'人';
+  document.getElementById('econDisplay').innerText='経済規模: '+Math.floor(totalEcon/10000)/100+'億円';
+  document.getElementById('monthDisplay').innerText='月: '+month;
+  document.getElementById('touristDisplay').innerText='観光客: '+tourists+'人';
+}
+
+// セーブ削除
+function clearSave(){
+  if(confirm("セーブデータを削除しますか？")){
+    localStorage.clear();
+    location.reload();
+  }
+}
+
+// 1ヶ月経過
+function nextMonth(){
+  month++;
+  updateUI();
+}<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>街作りゲーム完全版</title>
+<style>
+  body{font-family:sans-serif;}
+  #gameArea{display:flex;}
+  #mapCanvas{border:1px solid black;}
+  #ui{margin-left:20px;}
+  #guide{display:none;border:1px solid #888;padding:5px;width:300px;height:500px;overflow:auto;}
+  button{margin:2px;}
+</style>
+</head>
+<body>
+
+<h2>街作りゲーム</h2>
+<div id="gameArea">
+  <canvas id="mapCanvas" width="500" height="500"></canvas>
+  <div id="ui">
+    <div id="moneyDisplay"></div>
+    <div id="popDisplay"></div>
+    <div id="econDisplay"></div>
+    <div id="monthDisplay"></div>
+    <div id="touristDisplay"></div>
+    <button onclick="nextMonth()">次の月</button>
+    <button onclick="showGuide()">説明書</button>
+    <button onclick="clearSave()">セーブ削除</button>
+    <button onclick="unlockBlock()">ブロック解放 10億円</button>
+    <h4>建物選択</h4>
+    <div id="buildingButtons"></div>
+    <div id="guide"></div>
+  </div>
+</div>
+
+<script>
+// --- 前回のロジックをここに貼り付け ---
+/* 先ほどのJavaScriptコード（Tile, Block, buildingTypes, blocks, selectBuilding, placeBuilding, unlockBlock, calculateAttraction, updateUI, clearSave, nextMonth）をそのままここに挿入してください */
+
+// 建物選択ボタン生成
+let buildingButtonsDiv = document.getElementById('buildingButtons');
+for(let name in buildingTypes){
+  let btn = document.createElement('button');
+  btn.innerText=name;
+  btn.onclick=function(){selectBuilding(name);}
+  buildingButtonsDiv.appendChild(btn);
+}
+
+// Canvas描画
+let canvas=document.getElementById('mapCanvas');
+let ctx=canvas.getContext('2d');
+let TILE_SIZE=40;
+canvas.addEventListener('click', function(e){
+  let rect = canvas.getBoundingClientRect();
+  let x = Math.floor(e.clientX/ TILE_SIZE);
+  let y = Math.floor(e.clientY/ TILE_SIZE);
+  placeBuilding(0,x,y);
+});
+
+function drawMap(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  for(let y=0;y<MAP_BLOCK;y++){
+    for(let x=0;x<MAP_BLOCK;x++){
+      let tile = blocks[0].tiles[y][x];
+      ctx.strokeStyle='black';
+      ctx.strokeRect(x*TILE_SIZE,y*TILE_SIZE,TILE_SIZE,TILE_SIZE);
+      if(tile.building){
+        ctx.fillStyle=tile.building.color;
+        ctx.fillRect(x*TILE_SIZE,y*TILE_SIZE,TILE_SIZE,TILE_SIZE);
+      }
+    }
+  }
+}
+
+// 自動描画
+setInterval(function(){
+  drawMap();
+},500);
+
+updateUI();
+</script>
+
+</body>
+</html>let touchStartX = 0;
+let touchStartY = 0;
+let startOffsetX = 0;
+let startOffsetY = 0;
+
+canvas.addEventListener('touchstart', function(e){
+  if(e.touches.length==1){
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+    startOffsetX = offsetX;
+    startOffsetY = offsetY;
+  }
+});
+
+canvas.addEventListener('touchmove', function(e){
+  if(e.touches.length==1){
+    let dx = touchStartX - e.touches[0].clientX;
+    let dy = touchStartY - e.touches[0].clientY;
+    let moveX = Math.round(dx / TILE_SIZE);
+    let moveY = Math.round(dy / TILE_SIZE);
+    offsetX = startOffsetX + moveX;
+    offsetY = startOffsetY + moveY;
+
+    // 端の制限
+    offsetX = Math.max(0, Math.min(offsetX, blocks[0].tiles[0].length - VIEW_SIZE));
+    offsetY = Math.max(0, Math.min(offsetY, blocks.length*10 - VIEW_SIZE));
+
+    drawMap();
+    e.preventDefault(); // スクロール防止
+  }
+});
